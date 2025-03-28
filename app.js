@@ -15,7 +15,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // API Key Management
     let apiKey = '';
 
-    // Set your new API key here (will be stored in localStorage)
+    // API key should be entered by the user, not hardcoded
     const newApiKey = 'YOUR_OPENROUTER_API_KEY'; // Replace with your actual API key when testing locally
 
     // Add a function to clear localStorage
