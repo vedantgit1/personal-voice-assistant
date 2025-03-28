@@ -16,7 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Speech recognition setup
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition;
-    
+
     if (SpeechRecognition) {
         recognition = new SpeechRecognition();
         recognition.continuous = true;
@@ -30,15 +30,25 @@ document.addEventListener('DOMContentLoaded', () => {
     // Speech synthesis setup
     const synth = window.speechSynthesis;
 
-    let apiKey = 'YOUR_OPENROUTER_API_KEY';
+    // Initialize with empty string - will be populated from localStorage or user input
+    let apiKey = '';
 
     // Check if API key exists in localStorage
-    if (localStorage.getItem('openrouter_api_key')) {
-        apiKey = localStorage.getItem('openrouter_api_key');
-        apiKeyInput.value = apiKey;
-        apiKeyContainer.style.display = 'none'; // Hide API key input if we already have a key
-    } else {
-        // Show API key input form and disable assistant functionality
+    try {
+        if (localStorage.getItem('openrouter_api_key')) {
+            apiKey = localStorage.getItem('openrouter_api_key');
+            apiKeyInput.value = apiKey;
+            apiKeyContainer.style.display = 'none'; // Hide API key input if we already have a key
+        } else {
+            // Show API key input form and disable assistant functionality
+            apiKeyContainer.style.display = 'block';
+            startBtn.disabled = true;
+            sendBtn.disabled = true;
+            statusDiv.textContent = 'Please enter your OpenRouter API key to begin';
+        }
+    } catch (error) {
+        // Show API key input form in case of error
+        apiKeyContainer.style.display = 'block';
         startBtn.disabled = true;
         sendBtn.disabled = true;
         statusDiv.textContent = 'Please enter your OpenRouter API key to begin';
@@ -48,13 +58,22 @@ document.addEventListener('DOMContentLoaded', () => {
     saveApiKeyBtn.addEventListener('click', () => {
         const newApiKey = apiKeyInput.value.trim();
         if (newApiKey) {
-            apiKey = newApiKey;
-            localStorage.setItem('openrouter_api_key', apiKey);
-            apiKeyContainer.style.display = 'none';
-            startBtn.disabled = false;
-            sendBtn.disabled = false;
-            statusDiv.textContent = 'API key saved. Click "Start Listening" to begin';
-            addMessage('API key saved. I\'m ready to assist you now!', 'bot');
+            try {
+                apiKey = newApiKey;
+                localStorage.setItem('openrouter_api_key', apiKey);
+
+                // Update UI
+                apiKeyContainer.style.display = 'none';
+                startBtn.disabled = false;
+                sendBtn.disabled = false;
+                statusDiv.textContent = 'API key saved. Click "Start Listening" to begin';
+                addMessage('API key saved. I\'m ready to assist you now!', 'bot');
+
+                // Test the API key immediately
+                testApiConnection();
+            } catch (error) {
+                statusDiv.textContent = 'Error saving API key. Please try again.';
+            }
         } else {
             statusDiv.textContent = 'Please enter a valid API key';
         }
@@ -100,6 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     textQuestion.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') {
+            e.preventDefault(); // Prevent default form submission
             const question = textQuestion.value.trim();
             if (question) {
                 handleUserInput(question);
@@ -139,15 +159,29 @@ document.addEventListener('DOMContentLoaded', () => {
     // Functions
     function startListening() {
         if (!apiKey) {
-            statusDiv.textContent = 'API key is missing. Please check the code.';
+            statusDiv.textContent = 'API key is missing. Please enter your OpenRouter API key.';
+            apiKeyContainer.style.display = 'block';
+            apiKeyInput.focus();
             return;
         }
 
         try {
             recognition.start();
         } catch (error) {
-            console.error('Recognition error:', error);
-            statusDiv.textContent = 'Error starting speech recognition';
+            // Handle the case where recognition is already started
+            if (error.name === 'InvalidStateError') {
+                try {
+                    // Stop and restart recognition
+                    recognition.stop();
+                    setTimeout(() => {
+                        recognition.start();
+                    }, 500);
+                } catch (restartError) {
+                    statusDiv.textContent = 'Error restarting speech recognition';
+                }
+            } else {
+                statusDiv.textContent = `Error starting speech recognition: ${error.message}`;
+            }
         }
     }
 
@@ -155,13 +189,23 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             recognition.stop();
         } catch (error) {
-            console.error('Recognition error:', error);
+            // Handle error
         }
     }
 
     function handleUserInput(text) {
         addMessage(text, 'user');
-        getAIResponse(text);
+
+        // Disable send button while processing to prevent multiple submissions
+        sendBtn.disabled = true;
+
+        // Process the user input
+        getAIResponse(text)
+            .finally(() => {
+                // Re-enable send button when done
+                sendBtn.disabled = false;
+                textQuestion.focus();
+            });
     }
 
     function addMessage(text, sender) {
@@ -174,55 +218,66 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function getAIResponse(question) {
         if (!apiKey) {
-            addMessage('API key is missing. Please check the code.', 'bot');
+            addMessage('API key is missing. Please enter your OpenRouter API key.', 'bot');
+            apiKeyContainer.style.display = 'block';
+            apiKeyInput.focus();
             return;
         }
 
         statusDiv.textContent = 'Thinking...';
-        console.log('Sending request to OpenRouter API...');
-        console.log('API Key (first few chars):', apiKey.substring(0, 5) + '...');
 
         try {
+            // Create the request body
+            const requestBody = {
+                model: 'openai/gpt-3.5-turbo',
+                messages: [
+                    { role: 'system', content: personalContext },
+                    { role: 'user', content: question }
+                ],
+                temperature: 0.7,
+                max_tokens: 500
+            };
+
             const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${apiKey}`,
-                    'HTTP-Referer': 'https://vedantgit1.github.io/chatbotmodel/',
+                    'HTTP-Referer': window.location.href,
                     'X-Title': 'Personal Voice Assistant',
-                    'Origin': 'https://vedantgit1.github.io',
-                    'OpenRouter-Lite': 'true'
+                    'Origin': window.location.origin
                 },
-                body: JSON.stringify({
-                    model: 'deepseek/deepseek-r1:free',
-                    messages: [
-                        { role: 'system', content: personalContext },
-                        { role: 'user', content: question }
-                    ],
-                    temperature: 0.7,
-                    max_tokens: 500
-                })
+                body: JSON.stringify(requestBody)
             });
-
-            console.log('Response status:', response.status);
 
             if (!response.ok) {
                 const errorText = await response.text();
-                console.error('API Error Response:', errorText);
-                throw new Error(`API request failed with status ${response.status}`);
+
+                // Handle specific error cases
+                if (response.status === 401) {
+                    addMessage('Authentication failed. Your API key may be invalid or expired. Please update your API key.', 'bot');
+                    apiKeyContainer.style.display = 'block';
+                    return;
+                }
+
+                throw new Error(`API request failed with status ${response.status}: ${errorText}`);
             }
 
             const data = await response.json();
-            console.log('API Response received successfully');
+
+            if (!data.choices || !data.choices[0] || !data.choices[0].message) {
+                throw new Error('Unexpected API response format');
+            }
+
             const aiResponse = data.choices[0].message.content.trim();
-            
+
             addMessage(aiResponse, 'bot');
             speakText(aiResponse);
             statusDiv.textContent = 'Response received';
-            
+
         } catch (error) {
-            console.error('Error calling API:', error);
             addMessage(`Sorry, there was an error: ${error.message}`, 'bot');
+            addMessage('Please check the browser console for more details (F12 > Console tab).', 'bot');
             statusDiv.textContent = 'Error occurred';
         }
     }
@@ -253,6 +308,8 @@ document.addEventListener('DOMContentLoaded', () => {
     async function testApiConnection() {
         if (!apiKey) {
             addMessage('API key is missing. Please enter your OpenRouter API key first.', 'bot');
+            apiKeyContainer.style.display = 'block';
+            apiKeyInput.focus();
             return;
         }
 
@@ -260,7 +317,17 @@ document.addEventListener('DOMContentLoaded', () => {
         addMessage('Testing connection to OpenRouter API...', 'bot');
 
         try {
-            console.log('Testing API connection...');
+            // Create a simple test request
+            const testBody = {
+                model: 'openai/gpt-3.5-turbo',
+                messages: [
+                    { role: 'system', content: 'You are a helpful assistant.' },
+                    { role: 'user', content: 'Say "API connection successful!" and nothing else.' }
+                ],
+                temperature: 0.7,
+                max_tokens: 50
+            };
+
             const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
                 method: 'POST',
                 headers: {
@@ -268,39 +335,40 @@ document.addEventListener('DOMContentLoaded', () => {
                     'Authorization': `Bearer ${apiKey}`,
                     'HTTP-Referer': window.location.href,
                     'X-Title': 'Personal Voice Assistant',
-                    'Origin': window.location.origin,
-                    'OpenRouter-Lite': 'true'
+                    'Origin': window.location.origin
                 },
-                body: JSON.stringify({
-                    model: 'deepseek/deepseek-r1:free',
-                    messages: [
-                        { role: 'system', content: 'You are a helpful assistant.' },
-                        { role: 'user', content: 'Say "API connection successful!" and nothing else.' }
-                    ],
-                    temperature: 0.7,
-                    max_tokens: 50
-                })
+                body: JSON.stringify(testBody)
             });
-
-            console.log('Test response status:', response.status);
 
             if (!response.ok) {
                 const errorText = await response.text();
-                console.error('API Test Error:', errorText);
-                throw new Error(`API test failed with status ${response.status}`);
+
+                // Handle specific error cases
+                if (response.status === 401) {
+                    addMessage('❌ Authentication failed. Your API key appears to be invalid or expired.', 'bot');
+                    addMessage('Please update your API key and try again.', 'bot');
+                    apiKeyContainer.style.display = 'block';
+                    statusDiv.textContent = 'API key invalid';
+                    return;
+                }
+
+                throw new Error(`API test failed with status ${response.status}: ${errorText}`);
             }
 
             const data = await response.json();
+
+            if (!data.choices || !data.choices[0] || !data.choices[0].message) {
+                throw new Error('Unexpected API response format');
+            }
+
             const testResponse = data.choices[0].message.content.trim();
 
             addMessage(`✅ ${testResponse}`, 'bot');
             statusDiv.textContent = 'API connection successful!';
-            console.log('API test successful');
 
         } catch (error) {
-            console.error('API Test Error:', error);
             addMessage(`❌ API connection failed: ${error.message}`, 'bot');
-            addMessage('Please check your API key and browser console for more details.', 'bot');
+            addMessage('Please check your API key and browser console for more details (F12 > Console tab).', 'bot');
             statusDiv.textContent = 'API connection failed';
         }
     }
