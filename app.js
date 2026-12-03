@@ -15,9 +15,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // API Key Management
     let apiKey = '';
 
-    // API key should be entered by the user, not hardcoded
-    const newApiKey = 'YOUR_OPENROUTER_API_KEY'; // Replace with your actual API key when testing locally
-
     // Add a function to clear localStorage
     function clearStoredApiKey() {
         localStorage.removeItem('openrouter_api_key');
